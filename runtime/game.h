@@ -70,12 +70,23 @@ Field badField(Type t, const uint8_t* p);
 
 }  // namespace refl
 
+// A 0xCC (INT3) byte in a built-in pattern matches any byte. 0xCC never appears in the
+// built-in patterns themselves, so existing patterns match exactly as before; it only lets
+// a pattern ignore a byte that drifts every game patch (frame sizes, related immediates).
+// The frame grows a little on most patches (Admin -0x6e8 -> -0x6f8, Runner -0x890 -> -0x8a0
+// on build 1796228141), so the two patterns below wildcard those bytes instead of being
+// re-cut with new exact constants each time.
+inline constexpr uint8_t kWild = 0xCC;
+
 // Prologue of the ECS world tick (rcx = world, dl = flag). Unique in .text.
 inline constexpr uint8_t kWorldTickPat[] = {0x40, 0x55, 0x53, 0x56, 0x41, 0x55, 0x48, 0x8D, 0xAC, 0x24, 0xF8, 0xFF};
 
 // Prologue of the admin-command consumer system (rcx = job). Unique in .text.
+// Frame size and the mov eax immediate are wildcarded: they moved in lockstep with the
+// frame on 1796228141 (lea rbp,[rsp-0x6e8] -> -0x6f8, mov eax 6120 -> 6136) and will move
+// again; the rest of the prologue is byte-identical and keeps the match unique.
 inline constexpr uint8_t kAdminConsumerPat[] = {0x48, 0x89, 0x4C, 0x24, 0x08, 0x55, 0x41, 0x54, 0x48, 0x8D, 0xAC,
-                                                0x24, 0x18, 0xE9, 0xFF, 0xFF, 0xB8, 0xE8, 0x17, 0x00, 0x00};
+                                                0x24, kWild, 0xE9, 0xFF, 0xFF, 0xB8, kWild, 0x17, 0x00, 0x00};
 
 // Prologue of the game options' per-frame update (the GameApplicationOptions step, on the main thread; rcx = the game
 // application). It reads the options at app + 0x128 first. Unique in .text.
@@ -97,11 +108,13 @@ inline constexpr uint8_t kRunnerPat[] = {0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x4
                                          0x00, 0x48, 0x8B, 0x5A, 0x10, 0x45, 0x33, 0xD2, 0x44, 0x8B};
 inline constexpr uint8_t kRunnerPat2[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x48, 0x89, 0x7C,
                                           0x24, 0x18, 0x4C, 0x89, 0x64, 0x24, 0x20, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                                          0x8D, 0xAC, 0x24, 0x70, 0xF8, 0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x90};
+                                          0x8D, 0xAC, 0x24, kWild, 0xF8, 0xFF, 0xFF, 0x48, 0x81, 0xEC, kWild};
+// Frame size is wildcarded (see kWild above): it grew -0x890 -> -0x8a0 on 1796228141 and
+// will grow again; the rest of the prologue is byte-identical and keeps the match unique.
 
 // The game's build: the exe's link time stamp. These builds were tested; on any other build every feature still checks
 // itself.
-inline constexpr uint32_t kTestedBuilds[] = {1792148057, 1792507660, 1793791052};
+inline constexpr uint32_t kTestedBuilds[] = {1792148057, 1792507660, 1793791052, 1796228141};
 uint32_t gameBuild(uintptr_t imageBase);
 inline bool testedBuild(uint32_t build) {
     for (uint32_t b : kTestedBuilds)

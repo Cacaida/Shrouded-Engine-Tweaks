@@ -127,6 +127,19 @@ const uint8_t* findBytes(Range r, const void* needle, size_t len) {
     return it == r.hi ? nullptr : it;
 }
 
+// Like findBytes, but a kWild (0xCC) byte in the needle matches any byte. Used only by
+// findUnique for the built-in code patterns; findBytes stays exact for everything else
+// (strings, descriptors, reflection records).
+const uint8_t* findPatternBytes(Range r, const uint8_t* pat, size_t len) {
+    if (len == 0 || len > static_cast<size_t>(r.hi - r.lo)) return nullptr;
+    for (const uint8_t* p = r.lo; p + len <= r.hi; ++p) {
+        size_t i = 0;
+        while (i < len && (pat[i] == kWild || pat[i] == p[i])) ++i;
+        if (i == len) return p;
+    }
+    return nullptr;
+}
+
 // First 8-aligned qword in r equal to v.
 const uint8_t* findQword(Range r, uint64_t v) {
     auto a = reinterpret_cast<const uint8_t*>((reinterpret_cast<uintptr_t>(r.lo) + 7) & ~uintptr_t(7));
@@ -390,7 +403,7 @@ uintptr_t findUnique(uintptr_t base, const uint8_t* pat, size_t len) {
     Code c = cleanText(base);
     Range tx{c.data, c.data + c.size};
     const uint8_t* hit = nullptr;
-    for (const uint8_t* a = tx.lo; a && (a = findBytes({a, tx.hi}, pat, len)) != nullptr; a++) {
+    for (const uint8_t* a = tx.lo; a && (a = findPatternBytes({a, tx.hi}, pat, len)) != nullptr; a++) {
         if (hit) return 0;  // a second match: ambiguous
         hit = a;
     }
